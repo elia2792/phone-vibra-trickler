@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Phone Vibra-Trickler</title>
+<style>
+  :root {
+    --bg: #0f1318;
+    --panel: #182028;
+    --border: #2a3644;
+    --text: #eef3f8;
+    --muted: #8ea0b5;
+    --accent: #22c55e;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+    --blue: #38bdf8;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    display: flex; flex-direction: row-reverse; width: 100%; height: 100%;
+  }
+  .app.side-right {
+    flex-direction: row;
+  }
+  .viewport-wrap {
+    position: relative; flex: 1 1 auto; background: #000;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+  }
+  video { display: none; }
+  canvas {
+    width: 100%; height: 100%; object-fit: contain; touch-action: none;
+  }
+  .hud {
+    position: absolute; top: 8px; left: 8px; right: 44px;
+    display: flex; justify-content: flex-start; align-items: center;
+    pointer-events: none; gap: 8px; flex-wrap: wrap;
+  }
+  .badge {
+    background: rgba(15, 19, 24, 0.82); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.3;
+    backdrop-filter: blur(4px);
+  }
+  .badge.ok { border-color: var(--accent); color: #86efac; }
+  .badge.run { border-color: var(--warn); color: #fde68a; }
+  .badge.err { border-color: var(--danger); color: #fca5a5; }
+  .hint-bar {
+    position: absolute; bottom: 8px; left: 8px; right: 8px;
+    text-align: center; pointer-events: none;
+  }
+  .hint-pill {
+    display: inline-block; background: rgba(15, 19, 24, 0.85);
+    border: 1px solid var(--blue); color: #bae6fd;
+    border-radius: 999px; padding: 5px 12px; font-size: 12px;
+  }
+
+  .sidebar {
+    width: 248px; flex: 0 0 248px; background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 8px 10px 8px 24px; gap: 6px;
+    overflow-y: auto;
+  }
+  .app.side-right .sidebar {
+    border-right: none; border-left: 1px solid var(--border);
+    padding: 8px 34px 8px 10px;
+  }
+  @media (orientation: portrait) {
+    .app { flex-direction: column; }
+    .sidebar { width: 100%; flex: 0 0 auto; max-height: 46%; border-right: none; border-top: 1px solid var(--border); padding: 8px; }
+  }
+
+  .btn-row { display: flex; gap: 6px; }
+  button {
+    flex: 1; border: 1px solid var(--border); border-radius: 9px;
+    background: #222d3a; color: var(--text); font-weight: 700;
+    font-size: 13px; padding: 10px 8px; cursor: pointer;
+  }
+  button:active { transform: scale(0.97); }
+  button.start {
+    background: #15803d; border-color: #22c55e; font-size: 16px; padding: 14px 8px;
+  }
+  button.stop {
+    background: #b91c1c; border-color: #ef4444; font-size: 16px; padding: 14px 8px;
+  }
+  button.active {
+    background: #0369a1; border-color: var(--blue);
+  }
+  button.small { padding: 7px 6px; font-size: 11.5px; font-weight: 600; }
+
+  .card {
+    background: rgba(15, 19, 24, 0.55); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+  }
+  .ctrl { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); }
+  .ctrl-head { display: flex; justify-content: space-between; color: var(--text); }
+  input[type=range] { width: 100%; accent-color: var(--blue); margin: 0; }
+  .toggle-line {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--text);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="viewport-wrap">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="canvas"></canvas>
+    <div class="hud">
+      <div id="statusBadge" class="badge">Avvia fotocamera per iniziare</div>
+      <div id="deltaBadge" class="badge">ΔY: -- px</div>
+    </div>
+    <div class="hint-bar">
+      <span id="hintPill" class="hint-pill">1) Tocca "Avvia Cam" → 2) Imposta REF e BRACCIO</span>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <button id="btnMain" class="start" disabled>▶ START</button>
+
+    <div class="btn-row">
+      <button id="btnCam" class="small">📷 Cam</button>
+      <button id="btnFlip" class="small" disabled>🔄</button>
+      <button id="btnTorch" class="small" disabled>🔦</button>
+      <button id="btnSide" class="small">⇄</button>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnSetRef" class="small" disabled>🔵 Tocca ZERO</button>
+      <button id="btnSetBeam" class="small" disabled>🟢 Tocca BRACCIO</button>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnCalZero" class="small" disabled>🎯 Fissa ZERO qui</button>
+      <button id="btnTestVib" class="small">📳 Test Vibra</button>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnCont" class="small active">⚡ Cont: ON</button>
+      <button id="btnBoost" class="small">🔊 Boost: OFF</button>
+      <button id="btnDualRef" class="small active">2 Punti: ON</button>
+    </div>
+
+    <div class="card">
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Zoom</span><span id="valZoom">2.5×</span></div>
+        <input id="slZoom" type="range" min="1" max="5" step="0.1" value="2.5" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Impulso veloce (ms)</span><span id="valFast">250 ms</span></div>
+        <input id="slFast" type="range" min="40" max="800" step="10" value="250" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Impulso lento (ms)</span><span id="valSlow">65 ms</span></div>
+        <input id="slSlow" type="range" min="20" max="200" step="5" value="65" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Pausa lettura (ms)</span><span id="valPause">230 ms</span></div>
+        <input id="slPause" type="range" min="80" max="600" step="10" value="230" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Soglia bianco</span><span id="valThresh">185</span></div>
+        <input id="slThresh" type="range" min="80" max="245" step="5" value="185" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Zona lenta (px)</span><span id="valSlowZone">18 px</span></div>
+        <input id="slSlowZone" type="range" min="6" max="80" step="2" value="18" />
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Offset zero (px)</span><span id="valOffset">0.0 px</span></div>
+        <input id="slOffset" type="range" min="-50" max="50" step="0.5" value="0" />
+      </div>
+      <div class="ctrl" id="wrapBoostHz" style="display:none;">
+        <div class="ctrl-head"><span>Freq. Boost (Hz)</span><span id="valBoostHz">145 Hz</span></div>
+        <input id="slBoostHz" type="range" min="70" max="260" step="5" value="145" />
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  const statusBadge = document.getElementById('statusBadge');
+  const deltaBadge = document.getElementById('deltaBadge');
+  const hintPill = document.getElementById('hintPill');
+
+  const btnMain = document.getElementById('btnMain');
+  const appEl = document.querySelector('.app');
+  const btnCam = document.getElementById('btnCam');
+  const btnFlip = document.getElementById('btnFlip');
+  const btnTorch = document.getElementById('btnTorch');
+  const btnSide = document.getElementById('btnSide');
+  const btnSetRef = document.getElementById('btnSetRef');
+  const btnSetBeam = document.getElementById('btnSetBeam');
+  const btnCalZero = document.getElementById('btnCalZero');
+  const btnTestVib = document.getElementById('btnTestVib');
+  const btnCont = document.getElementById('btnCont');
+  const btnBoost = document.getElementById('btnBoost');
+  const btnDualRef = document.getElementById('btnDualRef');
+
+  const sliders = {
+    zoom: document.getElementById('slZoom'),
+    fast: document.getElementById('slFast'),
+    slow: document.getElementById('slSlow'),
+    pause: document.getElementById('slPause'),
+    thresh: document.getElementById('slThresh'),
+    slowZone: document.getElementById('slSlowZone'),
+    offset: document.getElementById('slOffset'),
+    boostHz: document.getElementById('slBoostHz'),
+  };
+  const wrapBoostHz = document.getElementById('wrapBoostHz');
+
+  // Stato applicazione (coordinate normalizzate 0..1 sul canvas croppato)
+  const state = {
+    stream: null,
+    facingMode: 'environment',
+    cameras: [],
+    cameraIndex: -1,
+    torchOn: false,
+    wakeLock: null,
+    running: false,
+    phase: 'IDLE', // IDLE, TURBO, VIBRATING, SETTLING, DONE
+    phaseUntil: 0,
+    runStart: 0,
+    turboLostSince: 0,
+    zeroHits: 0,
+    tapMode: null, // 'ref' | 'beam' | null
+    continuousFast: true,
+    dualRef: true,
+    speakerBoost: false,
+    sideRight: true,
+    refPos: { x: 0.42, y: 0.45 },   // Punto fisso sullo zero della torretta rossa
+    beamPos: { x: 0.56, y: 0.55 },  // Colonna verticale dove sale la punta bianca del braccio
+    lastRefX: null,
+    lastRefY: null,
+    lastBeamX: null,
+    lastBeamY: null,
+    lastDeltaPx: null,
+    nextPauseMs: 140,
+  };
+
+  const SETTINGS_KEY = 'phone_vibra_trickler_v4';
+  const TIMEOUT_MS = 180000;
+
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      const prev = JSON.parse(localStorage.getItem('phone_vibra_trickler_v3') || localStorage.getItem('phone_vibra_trickler_v2') || localStorage.getItem('phone_vibra_trickler_v1') || '{}');
+      const src = Object.keys(s).length ? s : { refPos: prev.refPos, beamPos: prev.beamPos, zoom: prev.zoom, thresh: prev.thresh, offset: prev.offset, dualRef: prev.dualRef, speakerBoost: prev.speakerBoost, boostHz: prev.boostHz };
+      for (const k of Object.keys(sliders)) {
+        if (src[k] !== undefined) sliders[k].value = src[k];
+      }
+      if (src.refPos) state.refPos = src.refPos;
+      if (src.beamPos) state.beamPos = src.beamPos;
+      if (typeof src.continuousFast === 'boolean') state.continuousFast = src.continuousFast;
+      if (typeof src.dualRef === 'boolean') state.dualRef = src.dualRef;
+      if (typeof src.speakerBoost === 'boolean') state.speakerBoost = src.speakerBoost;
+      if (typeof src.sideRight === 'boolean') state.sideRight = src.sideRight;
+    } catch (_) {}
+    appEl.classList.toggle('side-right', state.sideRight);
+    syncLabels();
+  }
+
+  function saveSettings() {
+    const out = {
+      refPos: state.refPos,
+      beamPos: state.beamPos,
+      continuousFast: state.continuousFast,
+      dualRef: state.dualRef,
+      speakerBoost: state.speakerBoost,
+      sideRight: state.sideRight,
+    };
+    for (const k of Object.keys(sliders)) out[k] = Number(sliders[k].value);
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(out)); } catch (_) {}
+  }
+
+  function syncLabels() {
+    document.getElementById('valZoom').textContent = `${Number(sliders.zoom.value).toFixed(1)}×`;
+    document.getElementById('valFast').textContent = `${sliders.fast.value} ms`;
+    document.getElementById('valSlow').textContent = `${sliders.slow.value} ms`;
+    document.getElementById('valPause').textContent = `${sliders.pause.value} ms`;
+    document.getElementById('valThresh').textContent = sliders.thresh.value;
+    document.getElementById('valSlowZone').textContent = `${sliders.slowZone.value} px`;
+    document.getElementById('valOffset').textContent = `${Number(sliders.offset.value).toFixed(1)} px`;
+    document.getElementById('valBoostHz').textContent = `${sliders.boostHz.value} Hz`;
+    wrapBoostHz.style.display = state.speakerBoost ? 'flex' : 'none';
+    btnCont.textContent = `⚡ Cont: ${state.continuousFast ? 'ON' : 'OFF'}`;
+    btnCont.classList.toggle('active', state.continuousFast);
+    btnDualRef.textContent = `2 Punti: ${state.dualRef ? 'ON' : 'OFF'}`;
+    btnDualRef.classList.toggle('active', state.dualRef);
+    btnBoost.textContent = `🔊 Boost: ${state.speakerBoost ? 'ON' : 'OFF'}`;
+    btnBoost.classList.toggle('active', state.speakerBoost);
+    if (contOsc && audioCtx) {
+      contOsc.frequency.setValueAtTime(Number(sliders.boostHz.value) || 145, audioCtx.currentTime);
+    }
+  }
+
+  for (const el of Object.values(sliders)) {
+    el.addEventListener('input', () => { syncLabels(); saveSettings(); });
+  }
+
+  // Bip audio tramite Web Audio API
+  let audioCtx = null;
+  let contOsc = null;
+  function unlockAudio() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (_) {}
+  }
+
+  function startContinuousBoostAudio() {
+    stopContinuousBoostAudio();
+    if (!state.speakerBoost) return;
+    try {
+      unlockAudio();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = Number(sliders.boostHz.value) || 145;
+      gain.gain.value = 0.95;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start();
+      contOsc = osc;
+    } catch (_) {}
+  }
+
+  function stopContinuousBoostAudio() {
+    if (contOsc) {
+      try { contOsc.stop(); contOsc.disconnect(); } catch (_) {}
+      contOsc = null;
+    }
+  }
+
+  function beep(freq = 880, dur = 0.14, count = 1) {
+    try {
+      unlockAudio();
+      for (let i = 0; i < count; i++) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.18;
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        const t0 = audioCtx.currentTime + i * (dur + 0.08);
+        osc.start(t0); osc.stop(t0 + dur);
+      }
+    } catch (_) {}
+  }
+
+  function speakerBuzz(ms) {
+    if (!state.speakerBoost || ms <= 0) return;
+    try {
+      unlockAudio();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = Number(sliders.boostHz.value) || 145;
+      gain.gain.value = 0.95;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      const t0 = audioCtx.currentTime;
+      osc.start(t0);
+      osc.stop(t0 + ms / 1000);
+    } catch (_) {}
+  }
+
+  function startContinuousVibrate() {
+    startContinuousBoostAudio();
+    if (window.AndroidBridge && typeof window.AndroidBridge.startContinuousVibrate === 'function') {
+      window.AndroidBridge.startContinuousVibrate();
+      return;
+    }
+    if (navigator.vibrate) navigator.vibrate([10000, 1, 10000, 1, 10000]);
+  }
+
+  function vibrate(ms) {
+    stopContinuousBoostAudio();
+    if (!Array.isArray(ms) && ms > 0) speakerBuzz(ms);
+    if (window.AndroidBridge) {
+      if (Array.isArray(ms)) {
+        const f = Number(ms[0] || 250);
+        speakerBuzz(f);
+        window.AndroidBridge.vibratePattern(f, Number(ms[1] || 120), Number(ms[4] || 65));
+      } else if (ms <= 0) {
+        window.AndroidBridge.stopVibrate();
+      } else {
+        window.AndroidBridge.vibrate(Math.round(ms));
+      }
+      return;
+    }
+    if (navigator.vibrate) navigator.vibrate(ms);
+  }
+
+  function setStatus(text, cls = '') {
+    statusBadge.textContent = text;
+    statusBadge.className = `badge ${cls}`;
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) {
+        state.wakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch (_) {}
+  }
+
+  async function refreshCameraList() {
+    try {
+      if (!navigator.mediaDevices.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const vids = devices.filter(d => d.kind === 'videoinput');
+      // Metti prima le fotocamere posteriori (evita la pop-up frontale del Poco F2 Pro al cambio rapido)
+      const back = vids.filter(d => /back|rear|environment/i.test(d.label));
+      const other = vids.filter(d => !/back|rear|environment/i.test(d.label));
+      state.cameras = [...back, ...other];
+    } catch (_) {}
+  }
+
+  async function startCamera(deviceId = null) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('Errore: apri via HTTPS o localhost!', 'err');
+      hintPill.textContent = 'Chrome blocca la camera su file:// — usa HTTPS o server locale';
+      return;
+    }
+    if (state.stream) {
+      state.stream.getTracks().forEach(t => t.stop());
+      state.stream = null;
+    }
+    try {
+      const videoConstraint = deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        : { facingMode: { ideal: state.facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } };
+
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        video: videoConstraint,
+        audio: false,
+      });
+      video.srcObject = state.stream;
+      await video.play();
+      await requestWakeLock();
+      await refreshCameraList();
+
+      const track = state.stream.getVideoTracks()[0];
+      if (track) {
+        const activeId = track.getSettings ? track.getSettings().deviceId : null;
+        if (activeId && state.cameras.length) {
+          const idx = state.cameras.findIndex(c => c.deviceId === activeId);
+          if (idx >= 0) state.cameraIndex = idx;
+        }
+        try {
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+          if (caps.focusMode && caps.focusMode.includes('continuous')) {
+            await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+          }
+        } catch (_) {}
+      }
+
+      btnMain.disabled = false;
+      btnFlip.disabled = false;
+      btnSetRef.disabled = false;
+      btnSetBeam.disabled = false;
+      btnCalZero.disabled = false;
+      btnTorch.disabled = false;
+      state.torchOn = false;
+      btnTorch.classList.remove('active');
+
+      setStatus('Pronto — allinea ZERO e BRACCIO', 'ok');
+      const camLabel = track && track.label ? ` (${track.label})` : '';
+      hintPill.textContent = `Tocca 🔵 ZERO poi sul puntino fisso, e 🟢 BRACCIO sulla punta mobile${camLabel}`;
+      if (!window.AndroidBridge && !('vibrate' in navigator)) {
+        hintPill.textContent = '⚠ Questo browser non supporta navigator.vibrate() (usa Chrome su Android)';
+      }
+    } catch (e) {
+      if (deviceId) {
+        // Fallback alla fotocamera posteriore standard
+        state.cameraIndex = -1;
+        return startCamera(null);
+      }
+      setStatus(`Camera negata: ${e.message}`, 'err');
+    }
+  }
+
+  async function toggleTorch() {
+    if (!state.stream) return;
+    const track = state.stream.getVideoTracks()[0];
+    const nextState = !state.torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: nextState }] });
+      state.torchOn = nextState;
+      btnTorch.classList.toggle('active', state.torchOn);
+      return;
+    } catch (_) {}
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.setTorch === 'function') {
+      if (window.AndroidBridge.setTorch(nextState)) {
+        state.torchOn = nextState;
+        btnTorch.classList.toggle('active', state.torchOn);
+        return;
+      }
+    }
+    state.torchOn = false;
+    btnTorch.classList.remove('active');
+    hintPill.textContent = 'Torcia non supportata mentre la fotocamera è in uso su questo dispositivo';
+  }
+
+  // Trova il centroide (X, Y) dei pixel BIANCHI (alta luminanza + bassa saturazione, ignora plastica rossa!)
+  function findWhiteCentroid(cx, cy, halfW, halfH, threshold) {
+    const x0 = Math.max(0, Math.floor(cx - halfW));
+    const y0 = Math.max(0, Math.floor(cy - halfH));
+    const x1 = Math.min(canvas.width - 1, Math.ceil(cx + halfW));
+    const y1 = Math.min(canvas.height - 1, Math.ceil(cy + halfH));
+    const w = x1 - x0 + 1;
+    const h = y1 - y0 + 1;
+    if (w <= 2 || h <= 2) return null;
+
+    const img = ctx.getImageData(x0, y0, w, h).data;
+    let sumX = 0, sumY = 0, sumW = 0, count = 0;
+
+    for (let y = 0; y < h; y++) {
+      const rowOffset = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const i = rowOffset + x * 4;
+        const r = img[i], g = img[i + 1], b = img[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (lum >= threshold) {
+          // Filtro bianco neutro: scarta riflessi rossi/colorati sulla torretta della Lee
+          const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+          if (chroma > 85) continue;
+          const weight = (lum - threshold) + 1;
+          sumX += (x0 + x) * weight;
+          sumY += (y0 + y) * weight;
+          sumW += weight;
+          count++;
+        }
+      }
+    }
+    if (count < 3 || sumW === 0) return null;
+    return { x: sumX / sumW, y: sumY / sumW, count };
+  }
+
+  function stopTrickling(reason, isSuccess = false) {
+    state.running = false;
+    state.phase = isSuccess ? 'DONE' : 'IDLE';
+    vibrate(0);
+    btnMain.textContent = '▶ START';
+    btnMain.className = 'start';
+    setStatus(reason, isSuccess ? 'ok' : '');
+    if (isSuccess) beep(1046, 0.14, 2);
+  }
+
+  function startTrickling() {
+    if (!state.stream) return;
+    if (state.lastDeltaPx !== null && state.lastDeltaPx <= 0) {
+      setStatus('Bilancia già allo ZERO!', 'ok');
+      beep(520, 0.1, 2);
+      return;
+    }
+    state.running = true;
+    state.runStart = performance.now();
+    state.zeroHits = 0;
+    state.phase = 'SETTLING'; // fa subito una lettura pulita
+    state.phaseUntil = performance.now();
+    btnMain.textContent = '⏹ STOP';
+    btnMain.className = 'stop';
+    setStatus('Dosaggio in corso...', 'run');
+  }
+
+  // Loop principale fotocamera + controllo ciclo Vibra -> Pausa -> Guarda
+  function tick() {
+    requestAnimationFrame(tick);
+    if (!state.stream || video.readyState < 2) return;
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) return;
+
+    // Risoluzione di lavoro fissa e veloce per il Redmi Note 7
+    const cw = 640;
+    const ch = Math.round(cw * (vh / vw));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+
+    // Disegna frame con zoom digitale centrato
+    const zoom = Number(sliders.zoom.value);
+    const sw = vw / zoom;
+    const sh = vh / zoom;
+    const sx = (vw - sw) / 2;
+    const sy = (vh - sh) / 2;
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
+
+    const now = performance.now();
+    const thresh = Number(sliders.thresh.value);
+    const offsetPx = Number(sliders.offset.value);
+    const refX = state.refPos.x * cw;
+    const refYBox = state.refPos.y * ch;
+    const beamX = state.beamPos.x * cw;
+    const beamYBox = state.beamPos.y * ch;
+
+    // Finestre piu' strette e precise: evita di agganciare il numero "100" sul braccio o il triangolo grigio!
+    const refHalfW = 14, refHalfH = 14;
+    const beamHalfW = 10, beamHalfH = Math.round(ch * 0.30);
+
+    // Leggi i sensori visivi da fermo OPPURE live durante TURBO continuo
+    const canMeasure = !state.running
+      || state.phase === 'TURBO'
+      || (state.phase === 'SETTLING' && now >= state.phaseUntil);
+
+    if (canMeasure) {
+      // 1) Calcola (X, Y) dello ZERO (puntino fisso se Doppio Punto ON, altrimenti posizione fissa)
+      let targetZeroY = refYBox;
+      if (state.dualRef) {
+        const refHit = findWhiteCentroid(refX, refYBox, refHalfW, refHalfH, thresh);
+        if (refHit) {
+          targetZeroY = refHit.y;
+          state.lastRefX = refHit.x;
+          state.lastRefY = refHit.y;
+        } else {
+          state.lastRefX = null;
+          state.lastRefY = null;
+        }
+      } else {
+        state.lastRefX = refX;
+        state.lastRefY = refYBox;
+      }
+
+      // 2) Calcola (X, Y) del puntino bianco sulla punta del braccio
+      const beamHit = findWhiteCentroid(beamX, beamYBox, beamHalfW, beamHalfH, thresh);
+      state.lastBeamX = beamHit ? beamHit.x : null;
+      state.lastBeamY = beamHit ? beamHit.y : null;
+
+      // In pixel immagine: Y cresce verso il BASSO.
+      // Braccio sotto lo zero -> beamY > zeroY -> deltaPx > 0.
+      // Quando sale allo zero -> beamY <= zeroY -> deltaPx <= 0.
+      if (state.lastRefY !== null && state.lastBeamY !== null) {
+        const zeroLineY = targetZeroY + offsetPx;
+        state.lastDeltaPx = state.lastBeamY - zeroLineY;
+        deltaBadge.textContent = `ΔY: ${state.lastDeltaPx.toFixed(1)} px`;
+        deltaBadge.className = `badge ${state.lastDeltaPx <= 0 ? 'ok' : ''}`;
+      } else {
+        state.lastDeltaPx = null;
+        deltaBadge.textContent = state.lastRefY === null ? 'REF non visto' : 'BRACCIO non visto';
+        deltaBadge.className = 'badge err';
+      }
+
+      // Logica di controllo in modalità TURBO continua (frena appena entra in zona lenta o perde il puntino)
+      if (state.running && state.phase === 'TURBO') {
+        const slowZone = Number(sliders.slowZone.value);
+        if (now - state.runStart > TIMEOUT_MS) {
+          stopTrickling('TIMEOUT sicurezza — fermato', false);
+          beep(350, 0.25, 3);
+        } else if (state.lastDeltaPx !== null) {
+          state.turboLostSince = 0;
+          if (state.lastDeltaPx <= slowZone) {
+            // Entrato in zona lenta: frena subito 500ms per assestare i grani in volo!
+            vibrate(0);
+            state.phase = 'SETTLING';
+            state.phaseUntil = now + 500;
+            setStatus('Frenata → rifinitura...', 'run');
+          } else {
+            setStatus(`⚡ CONTINUO — mancano ${state.lastDeltaPx.toFixed(0)} px`, 'run');
+          }
+        } else {
+          // Se il puntino si sfoca per >0.8s durante la vibrazione, fai una pausa nitida di controllo
+          if (!state.turboLostSince) state.turboLostSince = now;
+          if (now - state.turboLostSince >= 800) {
+            vibrate(0);
+            state.phase = 'SETTLING';
+            state.phaseUntil = now + Number(sliders.pause.value);
+            setStatus('Controllo nitido...', 'run');
+          }
+        }
+      } else if (state.running && state.phase === 'SETTLING' && now >= state.phaseUntil) {
+        if (now - state.runStart > TIMEOUT_MS) {
+          stopTrickling('TIMEOUT sicurezza — fermato', false);
+          beep(350, 0.25, 3);
+        } else if (state.lastDeltaPx === null) {
+          // Non vedo uno dei puntini: fermo per sicurezza!
+          vibrate(0);
+          setStatus('Puntino perso! Controlla luce/soglia', 'err');
+          state.phaseUntil = now + 200;
+        } else if (state.lastDeltaPx <= 0) {
+          state.zeroHits++;
+          if (state.zeroHits >= 2) {
+            const sec = ((now - state.runStart) / 1000).toFixed(1);
+            stopTrickling(`ZERO RAGGIUNTO in ${sec}s!`, true);
+          } else {
+            // Breve ricontrollo dopo 120ms per confermare che non sia un rimbalzo
+            state.phaseUntil = now + 120;
+          }
+        } else {
+          state.zeroHits = 0;
+          const slowZone = Number(sliders.slowZone.value);
+          const fastMs = Number(sliders.fast.value);
+          const slowMs = Number(sliders.slow.value);
+          const basePause = Number(sliders.pause.value);
+          const fineZone = Math.min(6, Math.max(4, slowZone * 0.35));
+
+          if (state.continuousFast && state.lastDeltaPx > slowZone) {
+            state.phase = 'TURBO';
+            state.turboLostSince = 0;
+            startContinuousVibrate();
+            setStatus(`⚡ CONTINUO — mancano ${state.lastDeltaPx.toFixed(0)} px`, 'run');
+          } else if (state.lastDeltaPx > slowZone) {
+            setStatus(`VELOCE — mancano ${state.lastDeltaPx.toFixed(0)} px`, 'run');
+            state.nextPauseMs = Math.max(100, Math.round(basePause * 0.55));
+            vibrate(fastMs);
+            state.phase = 'VIBRATING';
+            state.phaseUntil = now + fastMs;
+          } else if (state.lastDeltaPx > fineZone) {
+            // Fase intermedia rapida: 6..18 px -> impulsi decisi e pause corte (~55% duty cycle!)
+            const ratio = (state.lastDeltaPx - fineZone) / Math.max(1, slowZone - fineZone);
+            const medMax = Math.min(fastMs, Math.max(150, Math.round(slowMs * 2.5)));
+            const medMs = Math.round(slowMs + ratio * Math.max(0, medMax - slowMs));
+            state.nextPauseMs = Math.max(110, Math.round(basePause * 0.55));
+            setStatus(`MEDIO (${medMs}ms) — mancano ${state.lastDeltaPx.toFixed(1)} px`, 'run');
+            vibrate(medMs);
+            state.phase = 'VIBRATING';
+            state.phaseUntil = now + medMs;
+          } else {
+            // Solo ultimissimi 6 px (2-4 granelli!): micro-impulso + pausa piena per zero perfetto!
+            state.nextPauseMs = basePause;
+            setStatus(`FINE (${slowMs}ms) — mancano ${state.lastDeltaPx.toFixed(1)} px`, 'run');
+            vibrate(slowMs);
+            state.phase = 'VIBRATING';
+            state.phaseUntil = now + slowMs;
+          }
+        }
+      }
+    } else if (state.running && state.phase === 'VIBRATING' && now >= state.phaseUntil) {
+      // Fine impulso vibrazione -> pausa di assestamento prima della prossima lettura
+      vibrate(0);
+      state.phase = 'SETTLING';
+      state.phaseUntil = now + (state.nextPauseMs || Number(sliders.pause.value));
+    }
+
+    // === OVERLAY GRAFICO ===
+    const zeroDrawY = (state.lastRefY !== null ? state.lastRefY : refYBox) + offsetPx;
+
+    // Linea rossa dello ZERO
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, zeroDrawY);
+    ctx.lineTo(cw, zeroDrawY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Linea gialla inizio ZONA LENTA
+    const slowY = zeroDrawY + Number(sliders.slowZone.value);
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(beamX - beamHalfW - 8, slowY);
+    ctx.lineTo(beamX + beamHalfW + 8, slowY);
+    ctx.stroke();
+
+    // Box BLU (REF ZERO) — disegna il pallino sulla (X,Y) reale rilevata!
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(refX - refHalfW, refYBox - refHalfH, refHalfW * 2, refHalfH * 2);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(state.dualRef ? 'REF' : 'ZERO', refX - refHalfW, refYBox - refHalfH - 4);
+    if (state.lastRefY !== null) {
+      ctx.beginPath();
+      ctx.arc(state.lastRefX !== null ? state.lastRefX : refX, state.lastRefY, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Box VERDE (Colonna stretta BRACCIO) — disegna il pallino sulla (X,Y) reale rilevata!
+    ctx.strokeStyle = '#22c55e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(beamX - beamHalfW, beamYBox - beamHalfH, beamHalfW * 2, beamHalfH * 2);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillText('BRACCIO', beamX - beamHalfW, beamYBox - beamHalfH - 4);
+    if (state.lastBeamY !== null) {
+      ctx.fillStyle = state.lastDeltaPx !== null && state.lastDeltaPx <= 0 ? '#22c55e' : '#facc15';
+      ctx.beginPath();
+      ctx.arc(state.lastBeamX !== null ? state.lastBeamX : beamX, state.lastBeamY, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Indicatore visivo durante vibrazione
+    if (state.running && (state.phase === 'VIBRATING' || state.phase === 'TURBO')) {
+      ctx.strokeStyle = state.phase === 'TURBO' ? '#fb923c' : '#f59e0b';
+      ctx.lineWidth = state.phase === 'TURBO' ? 8 : 6;
+      ctx.strokeRect(3, 3, cw - 6, ch - 6);
+    }
+  }
+
+  // Gestione tocco sul canvas per posizionare REF e BRACCIO
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!state.tapMode) return;
+    const rect = canvas.getBoundingClientRect();
+    // Calcola area effettiva del canvas dentro object-fit: contain
+    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+    const drawW = canvas.width * scale;
+    const drawH = canvas.height * scale;
+    const offX = (rect.width - drawW) / 2;
+    const offY = (rect.height - drawH) / 2;
+    const nx = (e.clientX - rect.left - offX) / drawW;
+    const ny = (e.clientY - rect.top - offY) / drawH;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+
+    if (state.tapMode === 'ref') {
+      state.refPos = { x: nx, y: ny };
+      hintPill.textContent = '🔵 ZERO impostato! Ora tocca 🟢 BRACCIO se serve';
+    } else if (state.tapMode === 'beam') {
+      state.beamPos = { x: nx, y: ny };
+      hintPill.textContent = '🟢 BRACCIO impostato! Premi ▶ START per dosare';
+    }
+    state.tapMode = null;
+    btnSetRef.classList.remove('active');
+    btnSetBeam.classList.remove('active');
+    saveSettings();
+  });
+
+  btnCam.addEventListener('click', () => startCamera(null));
+  btnFlip.addEventListener('click', () => {
+    if (state.cameras.length > 2) {
+      state.cameraIndex = (state.cameraIndex + 1) % state.cameras.length;
+      startCamera(state.cameras[state.cameraIndex].deviceId);
+    } else {
+      state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+      startCamera(null);
+    }
+  });
+  btnTorch.addEventListener('click', toggleTorch);
+  btnSide.addEventListener('click', () => {
+    state.sideRight = !state.sideRight;
+    appEl.classList.toggle('side-right', state.sideRight);
+    saveSettings();
+  });
+
+  btnSetRef.addEventListener('click', () => {
+    state.tapMode = 'ref';
+    btnSetRef.classList.add('active');
+    btnSetBeam.classList.remove('active');
+    hintPill.textContent = 'Tocca sul video il puntino bianco dello ZERO sulla torretta rossa';
+  });
+
+  btnSetBeam.addEventListener('click', () => {
+    state.tapMode = 'beam';
+    btnSetBeam.classList.add('active');
+    btnSetRef.classList.remove('active');
+    hintPill.textContent = 'Tocca la PUNTA bianca del braccio (a SINISTRA del numero 100!)';
+  });
+
+  btnCalZero.addEventListener('click', () => {
+    if (state.lastRefY === null || state.lastBeamY === null) {
+      hintPill.textContent = '⚠ Prima inquadra entrambi i puntini REF e BRACCIO!';
+      return;
+    }
+    const exactOffset = Math.round((state.lastBeamY - state.lastRefY) * 2) / 2;
+    const clamped = Math.max(-50, Math.min(50, exactOffset));
+    sliders.offset.value = clamped;
+    syncLabels();
+    saveSettings();
+    beep(980, 0.1, 1);
+    hintPill.textContent = `🎯 ZERO calibrato! Offset impostato automaticamente a ${clamped.toFixed(1)} px`;
+  });
+
+  btnCont.addEventListener('click', () => {
+    state.continuousFast = !state.continuousFast;
+    syncLabels();
+    saveSettings();
+    if (state.running && state.phase === 'TURBO' && !state.continuousFast) {
+      vibrate(0);
+      state.phase = 'SETTLING';
+      state.phaseUntil = performance.now() + Number(sliders.pause.value);
+    }
+    hintPill.textContent = state.continuousFast
+      ? '⚡ Continuo ON: vibrazione continua finché il braccio non entra in zona lenta!'
+      : '⚡ Continuo OFF: impulsi separati anche nella fase veloce';
+  });
+
+  btnBoost.addEventListener('click', () => {
+    unlockAudio();
+    state.speakerBoost = !state.speakerBoost;
+    syncLabels();
+    saveSettings();
+    if (state.running && state.phase === 'TURBO') {
+      if (state.speakerBoost) startContinuousBoostAudio();
+      else stopContinuousBoostAudio();
+    }
+    if (state.speakerBoost) hintPill.textContent = '🔊 Boost ON: alza il volume al 100% e regola Freq. Boost (Hz) per massima risonanza!';
+  });
+
+  btnDualRef.addEventListener('click', () => {
+    state.dualRef = !state.dualRef;
+    syncLabels();
+    saveSettings();
+  });
+
+  btnTestVib.addEventListener('click', () => {
+    unlockAudio();
+    const ms = Number(sliders.fast.value);
+    vibrate([ms, 120, ms, 120, Number(sliders.slow.value)]);
+    hintPill.textContent = `Test vibrazione (${ms}ms × 2 + ${sliders.slow.value}ms)`;
+  });
+
+  btnMain.addEventListener('click', () => {
+    unlockAudio();
+    if (state.running) stopTrickling('Fermato manualmente', false);
+    else startTrickling();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.running) {
+      stopTrickling('App in background — fermato', false);
+    }
+  });
+
+  loadSettings();
+  requestAnimationFrame(tick);
+  if (window.AndroidBridge && window.AndroidBridge.isNativeApp()) {
+    setTimeout(() => startCamera(null), 300);
+  }
+})();
+</script>
+</body>
+</html>

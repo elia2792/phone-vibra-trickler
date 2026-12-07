@@ -1,0 +1,10 @@
+# Build & local signing artifacts
+android-app/build/
+android-app/assets/
+android-app/debug.keystore
+local_cert.pem
+local_key.pem
+*.apk
+*.idsig
+*.log
+__pycache__/
