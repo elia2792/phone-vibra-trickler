@@ -1,4 +1,4 @@
-﻿# Phone Vibra-Trickler â€” Zero-Cost Smartphone Auto Powder Trickler
+# Phone Vibra-Trickler â€” Zero-Cost Smartphone Auto Powder Trickler
 
 Turn any spare **Android smartphone** + a **Lee Safety Powder Scale** into an **automatic precision powder trickler** with **ZERO electronics, ZERO microcontrollers, ZERO wires, and ZERO soldering**.
 
@@ -24,17 +24,10 @@ Turn any spare **Android smartphone** + a **Lee Safety Powder Scale** into an **
 
 ---
 
-## 3D-Printed Parts (`` â€” 100% Support-Free!)
-All models are generated parametrically by [`generate_redmi_stls.py`](generate_redmi_stls.py) (tested on **Xiaomi Redmi Note 7**, `159.2 Ã— 75.2 Ã— 8.1 mm`, and **Lee Safety Powder Scale**):
+## 3D-Printed Parts (Exclusive on MakerWorld)
+The 3D-printable models (tested on **Xiaomi Redmi Note 7** and **Lee Safety Powder Scale**) — including the anti-tip landscape phone stand, bare/case corner-clip mini-hoppers with 8.4° sloped chute, and sliding guillotine flow gate — are hosted exclusively on MakerWorld:
 
-| File | Purpose | Print Settings |
-|---|---|---|
-| `redmi_phone_stand.stl` | Raised anti-tip landscape stand (`95 Ã— 74 Ã— 42 mm`), keeps the vibrating right edge overhanging freely | PLA, 0.20 mm, 15â€“20% infill, no supports |
-| `redmi_clip_hopper_bare_8.5mm.stl` | Top-closed corner-clip mini-hopper (~21 cmÂ³ / ~290â€“320 gr rifle powder) with 85 mm sloped chute (`8.4Â°`) and empty gate guides (for ~8.1 mm bare phone) | PLA, 0.20 mm, 15â€“20% infill, no supports |
-| `redmi_clip_hopper_case_10mm.stl` | Same clip-on hopper for phones with a thin case (~9.5 mm) | PLA, 0.20 mm, 15â€“20% infill, no supports |
-| `sportellino_gate.stl` | Separate sliding guillotine flow gate (`0 â†’ 7 mm` opening + `0 mm` shut-off) with 2 / 4 / 6 mm marks | PLA, 0.20 mm, print flat, no supports |
-
-*(Want to adapt the clip thickness or chute slope for another phone or powder? Edit the parameters at the top of `generate_redmi_stls.py` and run `python generate_redmi_stls.py`!)*
+- **Download 3D Models & Print Profiles on MakerWorld:** https://makerworld.com/en/models/3769459
 
 ---
 
@@ -60,4 +53,3 @@ The complete Android wrapper source lives in [``]() (pure Android SDK Java + Web
 Always follow standard reloading safety practices. Keep smokeless powder away from open flames, sparks, and exposed electrical ports. Always visually verify every charge weight on your mechanical beam scale before pouring into a cartridge case. Use at your own risk.
 
 Inspired by Arve's open-source [Vibra-trickler-3](https://github.com/Arve2/Vibra-trickler-3). Licensed under the **MIT License**.
-
