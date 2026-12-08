@@ -66,6 +66,7 @@
     display: flex; flex-direction: column; padding: 8px 10px 8px 24px; gap: 6px;
     overflow-y: auto;
   }
+  .sidebar > * { flex-shrink: 0; }
   .app.side-right .sidebar {
     border-right: none; border-left: 1px solid var(--border);
     padding: 8px 34px 8px 10px;
@@ -144,6 +145,29 @@
       <button id="btnCont" class="small active">⚡ Cont: ON</button>
       <button id="btnBoost" class="small">🔊 Boost: OFF</button>
       <button id="btnDualRef" class="small active">2 Punti: ON</button>
+    </div>
+
+    <div class="card" id="usbCard">
+      <div class="ctrl-head" style="margin-bottom:4px">
+        <span>🌀 Coclea (USB / OctoPrint)</span>
+        <span id="usbStateBadge" style="color:#f59e0b">Pronta</span>
+      </div>
+      <div class="ctrl" style="margin-bottom:4px">
+        <div class="ctrl-head"><span>OctoPrint API Key (se usi Octo4a)</span></div>
+        <input id="octoKeyInput" type="text" placeholder="Incolla API Key (opzionale)" style="width:100%;background:#0f1318;color:#eef3f8;border:1px solid #2a3644;border-radius:6px;padding:4px 6px;font-size:11px" />
+      </div>
+      <div class="btn-row" style="margin-bottom:4px">
+        <button id="btnUsbConn" class="small">🔌 USB Diretto</button>
+        <button id="btnUsbStop" class="small">⏹ Stop</button>
+      </div>
+      <div class="ctrl">
+        <div class="ctrl-head"><span>Sgrossatura (gr)</span><span id="valAugerGr">21.8 gr</span></div>
+        <input id="slAugerGr" type="range" min="1" max="100" step="0.1" value="21.8" />
+      </div>
+      <div class="btn-row" style="margin-top:4px">
+        <button id="btnAugerOnly" class="small" style="background:#0369a1;color:#fff">🌀 Solo Coclea</button>
+        <button id="btnAugerCombo" class="small" style="background:#0284c7;color:#fff;font-weight:700">⚡ Sgrossa + Trickle</button>
+      </div>
     </div>
 
     <div class="card">
@@ -923,6 +947,148 @@
   });
 
   loadSettings();
+
+  // --- Ponte USB-OTG + OctoPrint (Octo4a 127.0.0.1:5000) ---
+  const usbStateBadge = document.getElementById('usbStateBadge');
+  const octoKeyInput = document.getElementById('octoKeyInput');
+  const btnUsbConn = document.getElementById('btnUsbConn');
+  const btnUsbStop = document.getElementById('btnUsbStop');
+  const slAugerGr = document.getElementById('slAugerGr');
+  const valAugerGr = document.getElementById('valAugerGr');
+  const btnAugerOnly = document.getElementById('btnAugerOnly');
+  const btnAugerCombo = document.getElementById('btnAugerCombo');
+  let usbConnected = false;
+  let waitingAugerForTrickle = false;
+
+  octoKeyInput.value = localStorage.getItem('vt_octo_key') || '';
+  octoKeyInput.addEventListener('input', () => {
+    localStorage.setItem('vt_octo_key', octoKeyInput.value.trim());
+  });
+
+  const savedAuger = localStorage.getItem('vt_auger_gr');
+  if (savedAuger) slAugerGr.value = savedAuger;
+  valAugerGr.textContent = Number(slAugerGr.value).toFixed(1) + ' gr';
+
+  slAugerGr.addEventListener('input', () => {
+    valAugerGr.textContent = Number(slAugerGr.value).toFixed(1) + ' gr';
+    localStorage.setItem('vt_auger_gr', slAugerGr.value);
+  });
+
+  function updateUsbUi(connected, msg) {
+    usbConnected = connected;
+    usbStateBadge.textContent = msg || (connected ? 'USB OK' : 'Octo/USB');
+    usbStateBadge.style.color = connected ? '#22c55e' : '#f59e0b';
+    btnUsbConn.textContent = connected ? '🔌 Scollega USB' : '🔌 USB Diretto';
+  }
+
+  async function sendToOctoPrint(gcode) {
+    const key = octoKeyInput.value.trim();
+    if (!key) {
+      setStatus('Inserisci API Key OctoPrint o usa USB Diretto', 'err');
+      return false;
+    }
+    try {
+      const r = await fetch('http://127.0.0.1:5000/api/printer/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+        body: JSON.stringify({ command: gcode })
+      });
+      return r.ok;
+    } catch (e) {
+      setStatus('OctoPrint non risponde su :5000', 'err');
+      return false;
+    }
+  }
+
+  async function triggerAugerDose(withTrickle) {
+    const gr = Number(slAugerGr.value).toFixed(1);
+    if (usbConnected && window.AndroidBridge && window.AndroidBridge.usbSend) {
+      waitingAugerForTrickle = withTrickle;
+      setStatus(`Coclea USB -> ${gr} gr...`, 'run');
+      if (!window.AndroidBridge.usbSend('DOSE ' + gr)) setStatus('Errore invio USB!', 'err');
+    } else {
+      waitingAugerForTrickle = false;
+      setStatus(`OctoPrint -> ${gr} gr...`, 'run');
+      const ok = await sendToOctoPrint('G1 X' + gr);
+      if (ok) {
+        updateUsbUi(false, 'Octo OK');
+        if (withTrickle) {
+          setStatus('Coclea avviata — Trickler tra 2.5s...', 'run');
+          setTimeout(() => startTrickling(), 2500);
+        }
+      }
+    }
+  }
+
+  window.onArduinoSerial = function(line) {
+    if (line === 'USB_CONNECTED' || line === 'PONG OK' || line.startsWith('READY')) {
+      updateUsbUi(true, 'USB OK');
+      hintPill.textContent = 'Arduino USB-OTG collegato!';
+    } else if (line === 'USB_DISCONNECTED' || line.startsWith('USB_ERR')) {
+      waitingAugerForTrickle = false;
+      updateUsbUi(false, line.startsWith('USB_ERR') ? line : 'Octo/USB');
+    } else if (line.startsWith('START ')) {
+      updateUsbUi(true, 'Eroga ' + line.substring(6) + 'gr');
+    } else if (line.startsWith('DONE ')) {
+      updateUsbUi(true, 'Dose OK');
+      if (waitingAugerForTrickle) {
+        waitingAugerForTrickle = false;
+        setStatus('Coclea OK — avvio Trickler tra 0.9s...', 'run');
+        setTimeout(() => startTrickling(), 900);
+      }
+    } else if (line === 'STOPPED') {
+      waitingAugerForTrickle = false;
+      updateUsbUi(true, 'Fermata');
+    }
+  };
+
+  btnUsbConn.addEventListener('click', () => {
+    if (!window.AndroidBridge || !window.AndroidBridge.usbConnect) {
+      hintPill.textContent = 'USB-OTG disponibile solo dentro VibraTrickler.apk';
+      return;
+    }
+    if (usbConnected) {
+      window.AndroidBridge.usbDisconnect();
+      updateUsbUi(false, 'Octo/USB');
+    } else {
+      const res = window.AndroidBridge.usbConnect();
+      if (res === 'CONNECTED') {
+        window.AndroidBridge.usbSend('PING');
+        updateUsbUi(true, 'USB OK');
+      } else if (res === 'NO_DEVICE') {
+        hintPill.textContent = 'Nessun USB diretto: usa OctoPrint API Key oppure collega OTG';
+      } else if (res === 'PERMISSION_REQUESTED') {
+        hintPill.textContent = 'Conferma il permesso USB sullo schermo';
+      } else {
+        hintPill.textContent = 'Stato USB: ' + res;
+      }
+    }
+  });
+
+  btnUsbStop.addEventListener('click', async () => {
+    waitingAugerForTrickle = false;
+    if (usbConnected && window.AndroidBridge && window.AndroidBridge.usbSend) {
+      window.AndroidBridge.usbSend('STOP');
+    } else {
+      await sendToOctoPrint('M18');
+    }
+  });
+
+  btnAugerOnly.addEventListener('click', () => {
+    unlockAudio();
+    triggerAugerDose(false);
+  });
+
+  btnAugerCombo.addEventListener('click', () => {
+    unlockAudio();
+    if (!state.stream) {
+      setStatus('Avvia prima la Cam per usare + Trickle!', 'err');
+      hintPill.textContent = 'Premi 📷 Cam (o usa "Solo Coclea")!';
+      return;
+    }
+    triggerAugerDose(true);
+  });
+
   requestAnimationFrame(tick);
   if (window.AndroidBridge && window.AndroidBridge.isNativeApp()) {
     setTimeout(() => startCamera(null), 300);

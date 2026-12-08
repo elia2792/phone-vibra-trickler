@@ -2,10 +2,20 @@ package com.esnoo.vibratrickler;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
 import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,6 +23,7 @@ import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -42,6 +53,29 @@ public class MainActivity extends Activity {
     private byte[] cachedHtmlBytes;
     private long lastBackPressMs = 0;
 
+    // USB-OTG Serial per Arduino Mega (CDC-ACM / CH340 / CP210x / FTDI)
+    private static final String ACTION_USB_PERMISSION = "com.esnoo.vibratrickler.USB_PERMISSION";
+    private UsbDeviceConnection usbConn;
+    private UsbInterface usbIface;
+    private UsbEndpoint usbEpIn;
+    private UsbEndpoint usbEpOut;
+    private volatile boolean usbRunning = false;
+    private Thread usbReadThread;
+    private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (ACTION_USB_PERMISSION.equals(intent.getAction())) {
+                boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                UsbDevice dev = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                if (granted && dev != null) {
+                    openUsbDevice(dev);
+                } else {
+                    notifyJsSerial("USB_ERR Permesso negato");
+                }
+            }
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -69,6 +103,12 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(usbReceiver, filter);
+        }
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -155,6 +195,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        closeUsb();
+        try { unregisterReceiver(usbReceiver); } catch (Exception ignored) {}
         super.onDestroy();
         if (vibrator != null) vibrator.cancel();
         if (localServer != null) {
@@ -338,5 +380,173 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
             return false;
         }
+
+        @JavascriptInterface
+        public boolean usbIsConnected() {
+            return usbConn != null && usbRunning;
+        }
+
+        @JavascriptInterface
+        public String usbConnect() {
+            UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
+            if (um == null) return "NO_USB_SERVICE";
+            for (UsbDevice dev : um.getDeviceList().values()) {
+                if (isSerialUsbDevice(dev)) {
+                    if (um.hasPermission(dev)) {
+                        return openUsbDevice(dev) ? "CONNECTED" : "OPEN_FAIL";
+                    } else {
+                        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0;
+                        PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, 0, new Intent(ACTION_USB_PERMISSION), flags);
+                        um.requestPermission(dev, pi);
+                        return "PERMISSION_REQUESTED";
+                    }
+                }
+            }
+            return "NO_DEVICE";
+        }
+
+        @JavascriptInterface
+        public void usbDisconnect() {
+            closeUsb();
+        }
+
+        @JavascriptInterface
+        public boolean usbSend(String cmd) {
+            if (usbConn == null || usbEpOut == null || cmd == null) return false;
+            try {
+                byte[] data = (cmd.endsWith("\n") ? cmd : cmd + "\n").getBytes("UTF-8");
+                int sent = usbConn.bulkTransfer(usbEpOut, data, data.length, 1000);
+                Log.d("VibraUSB", "usbSend(" + cmd + ") -> " + sent);
+                return sent > 0;
+            } catch (Exception e) {
+                Log.e("VibraUSB", "usbSend err", e);
+                return false;
+            }
+        }
+    }
+
+    private boolean isSerialUsbDevice(UsbDevice dev) {
+        int vid = dev.getVendorId();
+        if (vid == 0x2341 || vid == 0x2A03 || vid == 0x1A86 || vid == 0x10C4 || vid == 0x0403) return true;
+        for (int i = 0; i < dev.getInterfaceCount(); i++) {
+            int cls = dev.getInterface(i).getInterfaceClass();
+            if (cls == UsbConstants.USB_CLASS_CDC_DATA || cls == UsbConstants.USB_CLASS_COMM || cls == UsbConstants.USB_CLASS_VENDOR_SPEC) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean openUsbDevice(UsbDevice dev) {
+        closeUsb();
+        UsbManager um = (UsbManager) getSystemService(Context.USB_SERVICE);
+        if (um == null) return false;
+        UsbDeviceConnection conn = um.openDevice(dev);
+        if (conn == null) return false;
+
+        UsbInterface dataIface = null;
+        UsbEndpoint epIn = null;
+        UsbEndpoint epOut = null;
+        for (int i = 0; i < dev.getInterfaceCount(); i++) {
+            UsbInterface iface = dev.getInterface(i);
+            UsbEndpoint inCandidate = null;
+            UsbEndpoint outCandidate = null;
+            for (int e = 0; e < iface.getEndpointCount(); e++) {
+                UsbEndpoint ep = iface.getEndpoint(e);
+                if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                    if (ep.getDirection() == UsbConstants.USB_DIR_IN) inCandidate = ep;
+                    else outCandidate = ep;
+                }
+            }
+            if (inCandidate != null && outCandidate != null) {
+                dataIface = iface;
+                epIn = inCandidate;
+                epOut = outCandidate;
+                break;
+            }
+        }
+        if (dataIface == null) {
+            conn.close();
+            return false;
+        }
+        for (int i = 0; i < dev.getInterfaceCount(); i++) {
+            conn.claimInterface(dev.getInterface(i), true);
+        }
+
+        // Configura 115200 8N1 per Arduino Mega (CDC-ACM, CH340, CP210x o FTDI)
+        int vid = dev.getVendorId();
+        Log.d("VibraUSB", "openUsbDevice VID=" + Integer.toHexString(vid) + " PID=" + Integer.toHexString(dev.getProductId()));
+        if (vid == 0x1A86) { // CH340
+            conn.controlTransfer(0x40, 0xA1, 0, 0, null, 0, 1000);
+            conn.controlTransfer(0x40, 0x9A, 0x1312, 0xCC03, null, 0, 1000); // 115200
+            conn.controlTransfer(0x40, 0x9A, 0x0F2C, 0x0008, null, 0, 1000);
+            conn.controlTransfer(0x40, 0x9A, 0x2518, 0x00C3, null, 0, 1000); // 8N1
+            conn.controlTransfer(0x40, 0xA4, 0x9F, 0, null, 0, 1000);       // DTR+RTS active (active low)
+        } else if (vid == 0x10C4) { // CP210x
+            conn.controlTransfer(0x41, 0x00, 0x0001, 0, null, 0, 1000);
+            byte[] baud = new byte[]{(byte)0x00, (byte)0xC2, (byte)0x01, (byte)0x00};
+            conn.controlTransfer(0x41, 0x1E, 0, 0, baud, 4, 1000);
+        } else if (vid == 0x0403) { // FTDI
+            conn.controlTransfer(0x40, 0x00, 0, 0, null, 0, 1000);
+            conn.controlTransfer(0x40, 0x03, 26, 0, null, 0, 1000); // 115200
+            conn.controlTransfer(0x40, 0x01, 0x0303, 0, null, 0, 1000);
+        } else { // Standard CDC-ACM (Arduino Mega 2560 16U2)
+            byte[] lc = new byte[]{(byte)0x00, (byte)0xC2, (byte)0x01, (byte)0x00, 0, 0, 8};
+            conn.controlTransfer(0x21, 0x20, 0, 0, lc, 7, 1000);
+            conn.controlTransfer(0x21, 0x22, 0x03, 0, null, 0, 1000);
+        }
+
+        usbConn = conn;
+        usbIface = dataIface;
+        usbEpIn = epIn;
+        usbEpOut = epOut;
+        usbRunning = true;
+
+        notifyJsSerial("USB_CONNECTED");
+        usbReadThread = new Thread(() -> {
+            byte[] buf = new byte[256];
+            StringBuilder sb = new StringBuilder();
+            while (usbRunning && usbConn != null) {
+                int len = usbConn.bulkTransfer(usbEpIn, buf, buf.length, 250);
+                if (len > 0) {
+                    for (int i = 0; i < len; i++) {
+                        char c = (char) (buf[i] & 0xFF);
+                        if (c == '\n' || c == '\r') {
+                            if (sb.length() > 0) {
+                                final String line = sb.toString().trim();
+                                sb.setLength(0);
+                                notifyJsSerial(line);
+                            }
+                        } else if (sb.length() < 120) {
+                            sb.append(c);
+                        }
+                    }
+                }
+            }
+        });
+        usbReadThread.start();
+        return true;
+    }
+
+    private void closeUsb() {
+        usbRunning = false;
+        if (usbConn != null) {
+            try {
+                if (usbIface != null) usbConn.releaseInterface(usbIface);
+                usbConn.close();
+            } catch (Exception ignored) {}
+        }
+        usbConn = null;
+        usbIface = null;
+        usbEpIn = null;
+        usbEpOut = null;
+        notifyJsSerial("USB_DISCONNECTED");
+    }
+
+    private void notifyJsSerial(final String line) {
+        if (webView == null) return;
+        final String safe = line.replace("\\", "\\\\").replace("'", "\\'");
+        runOnUiThread(() -> webView.evaluateJavascript(
+                "if(window.onArduinoSerial){window.onArduinoSerial('" + safe + "');}", null));
     }
 }
