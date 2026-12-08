@@ -61,19 +61,42 @@
   }
 
   .sidebar {
-    width: 248px; flex: 0 0 248px; background: var(--panel);
+    width: 264px; flex: 0 0 264px; background: var(--panel);
     border-right: 1px solid var(--border);
-    display: flex; flex-direction: column; padding: 8px 10px 8px 24px; gap: 6px;
-    overflow-y: auto;
+    display: flex; flex-direction: column;
+    padding: 8px 10px 8px max(14px, env(safe-area-inset-left));
+    gap: 6px; overflow: hidden;
   }
   .sidebar > * { flex-shrink: 0; }
   .app.side-right .sidebar {
     border-right: none; border-left: 1px solid var(--border);
-    padding: 8px 34px 8px 10px;
+    padding: 8px max(16px, env(safe-area-inset-right)) 8px 10px;
   }
+  .tab-bar {
+    display: flex; gap: 4px; background: rgba(15, 19, 24, 0.7);
+    padding: 3px; border-radius: 9px; border: 1px solid var(--border);
+  }
+  .tab-btn {
+    flex: 1; padding: 6px 4px; font-size: 11.5px; font-weight: 700;
+    border: none; border-radius: 6px; background: transparent;
+    color: var(--muted); min-height: 30px;
+  }
+  .tab-btn.active {
+    background: #222d3a; color: var(--text); box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .tab-panel {
+    display: none; flex-direction: column; gap: 6px;
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 2px;
+  }
+  .tab-panel.active { display: flex; }
+  .tab-panel > * { flex-shrink: 0; }
   @media (orientation: portrait) {
     .app { flex-direction: column; }
-    .sidebar { width: 100%; flex: 0 0 auto; max-height: 46%; border-right: none; border-top: 1px solid var(--border); padding: 8px; }
+    .sidebar {
+      width: 100%; flex: 0 0 auto; max-height: 48%;
+      border-right: none; border-top: 1px solid var(--border); padding: 8px;
+    }
+    .app.side-right .sidebar { border-left: none; padding: 8px; }
   }
 
   .btn-row { display: flex; gap: 6px; }
@@ -83,24 +106,40 @@
     font-size: 13px; padding: 10px 8px; cursor: pointer;
   }
   button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   button.start {
-    background: #15803d; border-color: #22c55e; font-size: 16px; padding: 14px 8px;
+    background: #15803d; border-color: #22c55e; font-size: 16px;
+    padding: 12px 8px; min-height: 46px;
   }
   button.stop {
-    background: #b91c1c; border-color: #ef4444; font-size: 16px; padding: 14px 8px;
+    background: #b91c1c; border-color: #ef4444; font-size: 16px;
+    padding: 12px 8px; min-height: 46px;
   }
   button.active {
     background: #0369a1; border-color: var(--blue);
   }
-  button.small { padding: 7px 6px; font-size: 11.5px; font-weight: 600; }
+  button.small { padding: 7px 6px; font-size: 11.5px; font-weight: 600; min-height: 34px; }
+  button.step {
+    flex: 0 0 auto; min-width: 34px; min-height: 28px; padding: 3px 7px;
+    font-size: 12px; font-weight: 700; border-radius: 6px; background: #1e293b;
+  }
 
   .card {
     background: rgba(15, 19, 24, 0.55); border: 1px solid var(--border);
-    border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+    border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px;
   }
-  .ctrl { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); }
-  .ctrl-head { display: flex; justify-content: space-between; color: var(--text); }
-  input[type=range] { width: 100%; accent-color: var(--blue); margin: 0; }
+  .ctrl { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+  .ctrl-head { display: flex; justify-content: space-between; align-items: center; color: var(--text); gap: 4px; }
+  .stepper-row { display: flex; align-items: center; gap: 4px; }
+  .stepper-row input[type=range] { flex: 1; min-width: 0; }
+  input[type=text] { user-select: text; -webkit-user-select: text; }
+  input[type=range] {
+    width: 100%; accent-color: var(--blue); margin: 2px 0; height: 22px;
+    background: transparent;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    width: 18px; height: 18px; border-radius: 50%; cursor: pointer;
+  }
   .toggle-line {
     display: flex; align-items: center; justify-content: space-between;
     font-size: 12px; color: var(--text);
@@ -124,84 +163,118 @@
   <div class="sidebar">
     <button id="btnMain" class="start" disabled>▶ START</button>
 
-    <div class="btn-row">
-      <button id="btnCam" class="small">📷 Cam</button>
-      <button id="btnFlip" class="small" disabled>🔄</button>
-      <button id="btnTorch" class="small" disabled>🔦</button>
-      <button id="btnSide" class="small">⇄</button>
+    <div class="tab-bar" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="guida">🎯 Guida</button>
+      <button type="button" class="tab-btn" data-tab="coclea">🌀 Coclea</button>
+      <button type="button" class="tab-btn" data-tab="taratura">⚙️ Taratura</button>
     </div>
 
-    <div class="btn-row">
-      <button id="btnSetRef" class="small" disabled>🔵 Tocca ZERO</button>
-      <button id="btnSetBeam" class="small" disabled>🟢 Tocca BRACCIO</button>
+    <div class="tab-panel active" data-panel="guida">
+      <div class="btn-row">
+        <button id="btnCam" class="small">📷 Cam</button>
+        <button id="btnFlip" class="small" disabled>🔄</button>
+        <button id="btnTorch" class="small" disabled>🔦</button>
+        <button id="btnSide" class="small" title="Sposta barra">⇄</button>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnSetRef" class="small" disabled>🔵 Tocca ZERO</button>
+        <button id="btnSetBeam" class="small" disabled>🟢 Tocca BRACCIO</button>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnCalZero" class="small" disabled>🎯 Fissa ZERO</button>
+        <button id="btnTestVib" class="small">📳 Test Vibra</button>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnCont" class="small active">⚡ Cont: ON</button>
+        <button id="btnBoost" class="small">🔊 Boost: OFF</button>
+        <button id="btnDualRef" class="small active">2 Punti: ON</button>
+      </div>
+
+      <div class="card">
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Zoom</span><span id="valZoom">2.5×</span></div>
+          <div class="stepper-row">
+            <button type="button" class="step" data-step-target="slZoom" data-step-delta="-0.2">−</button>
+            <input id="slZoom" type="range" min="1" max="5" step="0.1" value="2.5" />
+            <button type="button" class="step" data-step-target="slZoom" data-step-delta="0.2">+</button>
+          </div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Offset zero (px)</span><span id="valOffset">0.0 px</span></div>
+          <div class="stepper-row">
+            <button type="button" class="step" data-step-target="slOffset" data-step-delta="-0.5">−0.5</button>
+            <input id="slOffset" type="range" min="-50" max="50" step="0.5" value="0" />
+            <button type="button" class="step" data-step-target="slOffset" data-step-delta="0.5">+0.5</button>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <div class="btn-row">
-      <button id="btnCalZero" class="small" disabled>🎯 Fissa ZERO qui</button>
-      <button id="btnTestVib" class="small">📳 Test Vibra</button>
-    </div>
-
-    <div class="btn-row">
-      <button id="btnCont" class="small active">⚡ Cont: ON</button>
-      <button id="btnBoost" class="small">🔊 Boost: OFF</button>
-      <button id="btnDualRef" class="small active">2 Punti: ON</button>
-    </div>
-
-    <div class="card" id="usbCard">
-      <div class="ctrl-head" style="margin-bottom:4px">
-        <span>🌀 Coclea (USB / OctoPrint)</span>
-        <span id="usbStateBadge" style="color:#f59e0b">Pronta</span>
-      </div>
-      <div class="ctrl" style="margin-bottom:4px">
-        <div class="ctrl-head"><span>OctoPrint API Key (se usi Octo4a)</span></div>
-        <input id="octoKeyInput" type="text" placeholder="Incolla API Key (opzionale)" style="width:100%;background:#0f1318;color:#eef3f8;border:1px solid #2a3644;border-radius:6px;padding:4px 6px;font-size:11px" />
-      </div>
-      <div class="btn-row" style="margin-bottom:4px">
-        <button id="btnUsbConn" class="small">🔌 USB Diretto</button>
-        <button id="btnUsbStop" class="small">⏹ Stop</button>
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Sgrossatura (gr)</span><span id="valAugerGr">21.8 gr</span></div>
-        <input id="slAugerGr" type="range" min="1" max="100" step="0.1" value="21.8" />
-      </div>
-      <div class="btn-row" style="margin-top:4px">
-        <button id="btnAugerOnly" class="small" style="background:#0369a1;color:#fff">🌀 Solo Coclea</button>
-        <button id="btnAugerCombo" class="small" style="background:#0284c7;color:#fff;font-weight:700">⚡ Sgrossa + Trickle</button>
+    <div class="tab-panel" data-panel="coclea">
+      <div class="card" id="usbCard">
+        <div class="ctrl-head">
+          <span>🌀 Coclea (USB / OctoPrint)</span>
+          <span id="usbStateBadge" style="color:#f59e0b">Pronta</span>
+        </div>
+        <div class="btn-row">
+          <button id="btnUsbConn" class="small">🔌 USB Diretto</button>
+          <button id="btnUsbStop" class="small">⏹ Stop</button>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Sgrossatura (gr)</span><span id="valAugerGr" style="color:var(--blue);font-weight:700">21.8 gr</span></div>
+          <input id="slAugerGr" type="range" min="1" max="100" step="0.1" value="21.8" />
+          <div class="btn-row">
+            <button type="button" class="step" style="flex:1" data-step-target="slAugerGr" data-step-delta="-1">−1</button>
+            <button type="button" class="step" style="flex:1" data-step-target="slAugerGr" data-step-delta="-0.1">−0.1</button>
+            <button type="button" class="step" style="flex:1" data-step-target="slAugerGr" data-step-delta="0.1">+0.1</button>
+            <button type="button" class="step" style="flex:1" data-step-target="slAugerGr" data-step-delta="1">+1</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btnAugerOnly" class="small" style="background:#0369a1;color:#fff">🌀 Solo Coclea</button>
+          <button id="btnAugerCombo" class="small" style="background:#0284c7;color:#fff;font-weight:700">⚡ Sgrossa + Trickle</button>
+        </div>
+        <button type="button" id="btnToggleOctoKey" class="small" style="background:transparent;color:var(--muted)">🔑 OctoPrint API Key ▾</button>
+        <div class="ctrl" id="wrapOctoKey" style="display:none">
+          <input id="octoKeyInput" type="text" placeholder="Incolla API Key Octo4a (opzionale)" style="width:100%;background:#0f1318;color:#eef3f8;border:1px solid #2a3644;border-radius:6px;padding:6px 8px;font-size:12px" />
+        </div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Zoom</span><span id="valZoom">2.5×</span></div>
-        <input id="slZoom" type="range" min="1" max="5" step="0.1" value="2.5" />
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Impulso veloce (ms)</span><span id="valFast">250 ms</span></div>
-        <input id="slFast" type="range" min="40" max="800" step="10" value="250" />
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Impulso lento (ms)</span><span id="valSlow">65 ms</span></div>
-        <input id="slSlow" type="range" min="20" max="200" step="5" value="65" />
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Pausa lettura (ms)</span><span id="valPause">230 ms</span></div>
-        <input id="slPause" type="range" min="80" max="600" step="10" value="230" />
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Soglia bianco</span><span id="valThresh">185</span></div>
-        <input id="slThresh" type="range" min="80" max="245" step="5" value="185" />
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Zona lenta (px)</span><span id="valSlowZone">18 px</span></div>
-        <input id="slSlowZone" type="range" min="6" max="80" step="2" value="18" />
-      </div>
-      <div class="ctrl">
-        <div class="ctrl-head"><span>Offset zero (px)</span><span id="valOffset">0.0 px</span></div>
-        <input id="slOffset" type="range" min="-50" max="50" step="0.5" value="0" />
-      </div>
-      <div class="ctrl" id="wrapBoostHz" style="display:none;">
-        <div class="ctrl-head"><span>Freq. Boost (Hz)</span><span id="valBoostHz">145 Hz</span></div>
-        <input id="slBoostHz" type="range" min="70" max="260" step="5" value="145" />
+    <div class="tab-panel" data-panel="taratura">
+      <div class="card">
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Impulso veloce (ms)</span><span id="valFast">250 ms</span></div>
+          <input id="slFast" type="range" min="40" max="800" step="10" value="250" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Impulso lento (ms)</span><span id="valSlow">65 ms</span></div>
+          <input id="slSlow" type="range" min="20" max="200" step="5" value="65" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Pausa lettura (ms)</span><span id="valPause">230 ms</span></div>
+          <input id="slPause" type="range" min="80" max="600" step="10" value="230" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Soglia bianco</span><span id="valThresh">185</span></div>
+          <div class="stepper-row">
+            <button type="button" class="step" data-step-target="slThresh" data-step-delta="-5">−</button>
+            <input id="slThresh" type="range" min="80" max="245" step="5" value="185" />
+            <button type="button" class="step" data-step-target="slThresh" data-step-delta="5">+</button>
+          </div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Zona lenta (px)</span><span id="valSlowZone">18 px</span></div>
+          <input id="slSlowZone" type="range" min="6" max="80" step="2" value="18" />
+        </div>
+        <div class="ctrl" id="wrapBoostHz" style="display:none;">
+          <div class="ctrl-head"><span>Freq. Boost (Hz)</span><span id="valBoostHz">145 Hz</span></div>
+          <input id="slBoostHz" type="range" min="70" max="260" step="5" value="145" />
+        </div>
+        <button type="button" id="btnResetTaratura" class="small" style="margin-top:2px">↺ Ripristina valori predefiniti</button>
       </div>
     </div>
   </div>
@@ -599,7 +672,57 @@
 
   // Loop principale fotocamera + controllo ciclo Vibra -> Pausa -> Guarda
   function tick() {
-    requestAnimationFrame(tick);
+    // --- Ergonomia UI: Tab, Stepper, API Key toggle, Reset ---
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+  function setActiveTab(tabName) {
+    tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+    tabPanels.forEach(p => p.classList.toggle('active', p.dataset.panel === tabName));
+    try { localStorage.setItem('vt_active_tab', tabName); } catch (_) {}
+  }
+  tabBtns.forEach(b => b.addEventListener('click', () => setActiveTab(b.dataset.tab)));
+  const savedTab = localStorage.getItem('vt_active_tab');
+  if (savedTab && document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)) {
+    setActiveTab(savedTab);
+  }
+
+  document.querySelectorAll('[data-step-target]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.stepTarget);
+      if (!target) return;
+      const delta = Number(btn.dataset.stepDelta);
+      const min = Number(target.min);
+      const max = Number(target.max);
+      const next = Math.min(max, Math.max(min, Number(target.value) + delta));
+      target.value = (Math.round(next * 100) / 100).toString();
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+
+  const btnToggleOctoKey = document.getElementById('btnToggleOctoKey');
+  const wrapOctoKey = document.getElementById('wrapOctoKey');
+  if (btnToggleOctoKey && wrapOctoKey) {
+    btnToggleOctoKey.addEventListener('click', () => {
+      const open = wrapOctoKey.style.display === 'none';
+      wrapOctoKey.style.display = open ? 'flex' : 'none';
+      btnToggleOctoKey.textContent = open ? '🔑 OctoPrint API Key ▴' : '🔑 OctoPrint API Key ▾';
+    });
+  }
+
+  const btnResetTaratura = document.getElementById('btnResetTaratura');
+  if (btnResetTaratura) {
+    btnResetTaratura.addEventListener('click', () => {
+      const defaults = { zoom: 2.5, fast: 250, slow: 65, pause: 230, thresh: 185, slowZone: 18, offset: 0, boostHz: 145 };
+      for (const [k, v] of Object.entries(defaults)) {
+        if (sliders[k]) sliders[k].value = v;
+      }
+      syncLabels();
+      saveSettings();
+      hintPill.textContent = '↺ Parametri di taratura ripristinati ai valori predefiniti';
+    });
+  }
+
+  requestAnimationFrame(tick);
     if (!state.stream || video.readyState < 2) return;
 
     const vw = video.videoWidth;
@@ -1088,6 +1211,56 @@
     }
     triggerAugerDose(true);
   });
+
+  // --- Ergonomia UI: Tab, Stepper, API Key toggle, Reset ---
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+  function setActiveTab(tabName) {
+    tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+    tabPanels.forEach(p => p.classList.toggle('active', p.dataset.panel === tabName));
+    try { localStorage.setItem('vt_active_tab', tabName); } catch (_) {}
+  }
+  tabBtns.forEach(b => b.addEventListener('click', () => setActiveTab(b.dataset.tab)));
+  const savedTab = localStorage.getItem('vt_active_tab');
+  if (savedTab && document.querySelector(`.tab-btn[data-tab="${savedTab}"]`)) {
+    setActiveTab(savedTab);
+  }
+
+  document.querySelectorAll('[data-step-target]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.stepTarget);
+      if (!target) return;
+      const delta = Number(btn.dataset.stepDelta);
+      const min = Number(target.min);
+      const max = Number(target.max);
+      const next = Math.min(max, Math.max(min, Number(target.value) + delta));
+      target.value = (Math.round(next * 100) / 100).toString();
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+
+  const btnToggleOctoKey = document.getElementById('btnToggleOctoKey');
+  const wrapOctoKey = document.getElementById('wrapOctoKey');
+  if (btnToggleOctoKey && wrapOctoKey) {
+    btnToggleOctoKey.addEventListener('click', () => {
+      const open = wrapOctoKey.style.display === 'none';
+      wrapOctoKey.style.display = open ? 'flex' : 'none';
+      btnToggleOctoKey.textContent = open ? '🔑 OctoPrint API Key ▴' : '🔑 OctoPrint API Key ▾';
+    });
+  }
+
+  const btnResetTaratura = document.getElementById('btnResetTaratura');
+  if (btnResetTaratura) {
+    btnResetTaratura.addEventListener('click', () => {
+      const defaults = { zoom: 2.5, fast: 250, slow: 65, pause: 230, thresh: 185, slowZone: 18, offset: 0, boostHz: 145 };
+      for (const [k, v] of Object.entries(defaults)) {
+        if (sliders[k]) sliders[k].value = v;
+      }
+      syncLabels();
+      saveSettings();
+      hintPill.textContent = '↺ Parametri di taratura ripristinati ai valori predefiniti';
+    });
+  }
 
   requestAnimationFrame(tick);
   if (window.AndroidBridge && window.AndroidBridge.isNativeApp()) {
